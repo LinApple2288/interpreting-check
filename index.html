@@ -527,7 +527,7 @@
   <div class="note">
     <h2>① 目标设置</h2>
     <div class="grid">
-      <div><label>录音总目标（小时）</label><input type="number" id="goalHours" min="1" step="1" value="100"></div>
+      <div><label>录音总目标（小时）</label><input type="number" id="goalHours" min="1" step="1" value="50"></div>
       <div><label>开始日期</label><input type="date" id="startDate"></div>
       <div><label>结束日期</label><input type="date" id="endDate"></div>
     </div>
@@ -590,6 +590,7 @@
 
   <div class="note">
     <h2>⑤ 每周任务计划</h2>
+    <div class="sub" style="margin:-8px 0 12px;font-size:12px">每周目标 = 剩余目标 ÷ 剩余周数，随实际完成情况动态重算</div>
     <table>
       <thead><tr><th>周次</th><th>日期区间</th><th>本周目标</th><th>周进度</th><th>状态</th></tr></thead>
       <tbody id="planBody"></tbody>
@@ -634,16 +635,14 @@ let calCursor = new Date();
 let reviewTarget = null;  // 当前要关联复盘文档的录音索引
 
 (function initDates() {
-  const t = new Date(), e = new Date(t);
-  e.setMonth(e.getMonth() + 3);
-  $('startDate').value = key(t);
-  $('endDate').value = key(e);
+  $('startDate').value = '2026-09-01';
+  $('endDate').value = '2026-12-17';
 })();
 
 function getConfig() {
   const s = new Date($('startDate').value + 'T00:00:00');
   const e = new Date($('endDate').value + 'T00:00:00');
-  return { goal: Math.max(0.01, parseFloat($('goalHours').value) || 100), start: s, end: e };
+  return { goal: Math.max(0.01, parseFloat($('goalHours').value) || 50), start: s, end: e };
 }
 function dailyTotals() {
   const map = {};
@@ -651,6 +650,10 @@ function dailyTotals() {
   return map;
 }
 const totalDone = () => records.reduce((s, r) => s + r.duration, 0);
+const todayDone = () => {
+  const t = todayKey();
+  return records.reduce((s, r) => s + (r.dateKey === t ? r.duration : 0), 0);
+};
 
 function buildWeeks(start, end) {
   if (isNaN(start) || isNaN(end) || end <= start) return [];
@@ -684,15 +687,16 @@ const zeroSlogans = [
 ];
 const zeroSloganIndex = Math.floor(Math.random() * zeroSlogans.length);
 
-function renderSlogan(done, goal) {
+function renderSlogan(goal) {
+  const today = todayDone();
   let html;
-  if (done === 0) {
+  if (today === 0) {
     html = zeroSlogans[zeroSloganIndex](goal);
-  } else if (done < 1) {
-    html = `已经录了 ${fmtH(done)}，开局漂亮！<br>
+  } else if (today < 1) {
+    html = `今日已录 ${fmtH(today)}，开局漂亮！<br>
       再加把劲，<span class="em">凑满 1 小时</span>！`;
   } else {
-    html = `今日已录 ${fmtH(done)}，状态在线！<br>
+    html = `今日已录 ${fmtH(today)}，状态在线！<br>
       稳住节奏，向 <span class="em">${fmtH(goal)}</span> 冲刺！`;
   }
   $('bannerSlogan').innerHTML = html;
@@ -703,7 +707,7 @@ function render() {
   const { goal, start, end } = getConfig();
   const done = totalDone(), left = Math.max(0, goal - done);
 
-  renderSlogan(done, goal);
+  renderSlogan(goal);
   $('sDone').textContent = fmtH(done);
   $('sLeft').textContent = fmtH(left);
   $('bar').style.width = Math.min(100, done / goal * 100) + '%';
@@ -847,17 +851,32 @@ function renderPlan(start, end, goal, done) {
     body.innerHTML = '<tr><td colspan="5" style="color:#b5a76a;text-align:center;padding:20px">请检查起止日期</td></tr>';
     return;
   }
-  const now = new Date(), perWeekGoal = goal / weeks.length;
+  const now = new Date();
   const totals = dailyTotals();
   const rng = w => `${w.start.getMonth()+1}/${w.start.getDate()} - ${w.end.getMonth()+1}/${w.end.getDate()}`;
-  body.innerHTML = weeks.map(w => {
-    // 统计本周（含 w.start、不含 w.end）实际录音时长
-    let actual = 0;
+
+  // 每周实际时长（含 w.start、不含 w.end）
+  const actuals = weeks.map(w => {
+    let a = 0;
     Object.keys(totals).forEach(k => {
       const d = new Date(k + 'T00:00:00');
-      if (d >= w.start && d < w.end) actual += totals[k];
+      if (d >= w.start && d < w.end) a += totals[k];
     });
-    const achieved = actual >= perWeekGoal;
+    return a;
+  });
+
+  // 动态目标：每周目标 = 剩余目标 ÷ 剩余周数（随前面各周实际完成情况滚动重算）
+  let cumulative = 0;
+  const targets = weeks.map((_, i) => {
+    const remaining = Math.max(0, goal - cumulative);
+    const target = remaining / (weeks.length - i);
+    cumulative += actuals[i];
+    return target;
+  });
+
+  body.innerHTML = weeks.map((w, i) => {
+    const actual = actuals[i], target = targets[i];
+    const achieved = actual >= target;
     const finished = now >= w.end;
     const ongoing = now >= w.start && now < w.end;
 
@@ -867,14 +886,14 @@ function renderPlan(start, end, goal, done) {
     else if (ongoing)        { status = '进行中'; cls = 'doing'; }
     else                     { status = '未开始'; cls = 'todo'; }
 
-    const pct = Math.min(100, perWeekGoal > 0 ? actual / perWeekGoal * 100 : 0);
+    const pct = Math.min(100, target > 0 ? actual / target * 100 : 0);
     return `<tr>
       <td>第 ${w.idx} 周</td>
       <td class="date">${rng(w)}</td>
-      <td>${fmtH(perWeekGoal)}</td>
+      <td>${fmtH(target)}</td>
       <td><div class="wkProg">
         <div class="wkBar"><div class="wkFill ${cls}" style="width:${pct}%"></div></div>
-        <div class="wkTxt"><span class="actual ${cls}">${fmtH(actual)}</span><span>目标 ${fmtH(perWeekGoal)}</span></div>
+        <div class="wkTxt"><span class="actual ${cls}">${fmtH(actual)}</span><span>目标 ${fmtH(target)}</span></div>
       </div></td>
       <td><span class="badge wk-${cls}">${status}</span></td>
     </tr>`;
