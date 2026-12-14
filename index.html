@@ -654,11 +654,7 @@ function dailyTotals() {
 const totalDone = () => records.reduce((s, r) => s + r.duration, 0);
 const todayDone = () => {
   const t = todayKey();
-  return records.reduce((s, r) => {
-    // 以“上传日期”判断今日打卡；旧数据没有上传日期时回退到录音日期
-    const checkKey = r.uploadedKey || r.dateKey;
-    return s + (checkKey === t ? r.duration : 0);
-  }, 0);
+  return records.reduce((s, r) => s + (r.dateKey === t ? r.duration : 0), 0);
 };
 
 function buildWeeks(start, end) {
@@ -1054,7 +1050,6 @@ function loadRecords() {
       ...r,
       tags: tagList(r),
       review: r.review || null,
-      uploadedKey: r.uploadedKey || r.dateKey || null,
       uploadedAt: r.uploadedAt || null
     }));
   } catch(e) { records = []; }
@@ -1155,7 +1150,6 @@ async function handleFiles(files) {
     records.push({
       name: f.name,
       dateKey: fileDateKey(f),
-      uploadedKey: key(new Date(now)),
       uploadedAt: now,
       duration: sec / 3600,
       direction: 'e2c',
