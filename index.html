@@ -652,7 +652,11 @@ function dailyTotals() {
 const totalDone = () => records.reduce((s, r) => s + r.duration, 0);
 const todayDone = () => {
   const t = todayKey();
-  return records.reduce((s, r) => s + (r.dateKey === t ? r.duration : 0), 0);
+  return records.reduce((s, r) => {
+    // 以“上传日期”判断今日打卡；旧数据没有上传日期时回退到录音日期
+    const checkKey = r.uploadedKey || r.dateKey;
+    return s + (checkKey === t ? r.duration : 0);
+  }, 0);
 };
 
 function buildWeeks(start, end) {
@@ -771,7 +775,15 @@ function renderList() {
     box.innerHTML = '<div class="emptyTip">暂无录音<br>点击上方区域上传</div>';
     return;
   }
-  box.innerHTML = records.map((r, i) => `
+  const sorted = records
+    .map((r, i) => ({ r, i }))
+    .sort((a, b) => {
+      const d = String(b.r.dateKey || '').localeCompare(String(a.r.dateKey || ''));
+      if (d) return d;
+      const at = (b.r.uploadedAt || 0) - (a.r.uploadedAt || 0);
+      return at || a.i - b.i;
+    });
+  box.innerHTML = sorted.map(({ r, i }) => `
     <div class="recItem">
       <div class="recInfo">
         <div class="recName" title="${escapeHtml(r.name)}">${escapeHtml(r.name)}</div>
@@ -967,6 +979,11 @@ function renderFilter() {
     if (from && r.dateKey < from) return false;
     if (to && r.dateKey > to) return false;
     return true;
+  }).sort((a, b) => {
+    const d = String(b.dateKey || '').localeCompare(String(a.dateKey || ''));
+    if (d) return d;
+    const at = (b.uploadedAt || 0) - (a.uploadedAt || 0);
+    return at || records.indexOf(a) - records.indexOf(b);
   });
 
   $('filterCount').textContent = `${list.length} / ${records.length} 条`;
@@ -1031,7 +1048,13 @@ function saveRecords() {
 function loadRecords() {
   try {
     const s = localStorage.getItem('interp_records');
-    if (s) records = JSON.parse(s).map(r => ({ ...r, tags: tagList(r), review: r.review || null }));
+    if (s) records = JSON.parse(s).map(r => ({
+      ...r,
+      tags: tagList(r),
+      review: r.review || null,
+      uploadedKey: r.uploadedKey || r.dateKey || null,
+      uploadedAt: r.uploadedAt || null
+    }));
   } catch(e) { records = []; }
 }
 
@@ -1126,7 +1149,17 @@ async function handleFiles(files) {
   for (const f of files) {
     if (!f.type.startsWith('audio/') && !/\.(mp3|wav|m4a|aac|ogg|flac|webm)$/i.test(f.name)) continue;
     const sec = await readDuration(f);
-    records.push({ name: f.name, dateKey: fileDateKey(f), duration: sec / 3600, direction: 'e2c', tags: [], review: null });
+    const now = Date.now();
+    records.push({
+      name: f.name,
+      dateKey: fileDateKey(f),
+      uploadedKey: key(new Date(now)),
+      uploadedAt: now,
+      duration: sec / 3600,
+      direction: 'e2c',
+      tags: [],
+      review: null
+    });
     added++;
   }
   if (added > 0) {
