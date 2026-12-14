@@ -43,12 +43,13 @@
   .banner h1 {
     font-size: 25px; margin: 0 0 12px;
     font-family: "Comic Sans MS", "PingFang SC", sans-serif;
-    display: inline-block; padding: 6px 16px; background: #fffde7;
+    display: block; width: fit-content; max-width: 100%;
+    padding: 6px 16px; background: #fffde7;
     border-radius: 6px; transform: rotate(-1.5deg);
     box-shadow: 2px 3px 0 rgba(255,193,7,.6);
   }
   .banner-slogan {
-    display: inline-block;
+    display: block; width: fit-content; max-width: 100%;
     font-size: clamp(22px, 4.4vw, 34px); font-weight: 800; line-height: 1.35;
     color: #e65100; margin: 2px 0 12px;
     transform: rotate(-1.2deg);
@@ -441,6 +442,7 @@
     .banner-figure { flex: none; }
     .banner-figure img { max-width: 150px; }
     .banner-slogan { font-size: 24px; }
+    .banner h1, .banner-slogan { margin-left: auto; margin-right: auto; }
   }
 </style>
 </head>
